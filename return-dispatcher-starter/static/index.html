@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Клевер Маркет — диспетчер возвратов</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --ink: #1c2430; --muted: #68788c;
+    --line: #dfe5ec; --accent: #2563eb; --accent-ink: #ffffff;
+    --ok: #16a34a; --bad: #dc2626; --warn: #d97706; --info: #7c3aed; --dup: #0d9488;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #0f1720; color: #fff; padding: 14px 22px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .badge { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #263140; color: #9fc3ff; }
+  .tabs { margin-left: auto; display: flex; gap: 8px; }
+  .tabs button { border: 1px solid #3a4a5e; background: transparent; color: #cdd8e4; padding: 7px 16px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { max-width: 1100px; margin: 20px auto; padding: 0 16px; display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .card h3 { font-size: 14px; margin: 14px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  select, input, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  button.primary { background: var(--accent); color: #fff; border: 0; padding: 10px 18px; border-radius: 8px; cursor: pointer; font: inherit; }
+  button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); padding: 10px 16px; border-radius: 8px; cursor: pointer; font: inherit; }
+  button.danger { background: #fee2e2; color: var(--bad); border: 1px solid #fecaca; padding: 10px 16px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .hidden { display: none; }
+  /* диалог */
+  .chat { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; padding: 4px; }
+  .msg { max-width: 78%; padding: 9px 13px; border-radius: 12px; white-space: pre-wrap; font-size: 14px; }
+  .msg.client { align-self: flex-end; background: #dbeafe; border-bottom-right-radius: 3px; }
+  .msg.agent  { align-self: flex-start; background: #eef1f5; border-bottom-left-radius: 3px; }
+  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  /* статусы и чипы */
+  .status { padding: 6px 12px; border-radius: 8px; background: #eef1f5; font-size: 14px; }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; margin: 2px 4px 2px 0; border: 1px solid var(--line); }
+  .chip.yes { background: #dcfce7; color: var(--ok); }
+  .chip.no { background: #fee2e2; color: var(--bad); }
+  .chip.unk { background: #f1f5f9; color: var(--muted); }
+  .chip.rule { background: #ede9fe; color: var(--info); }
+  .chip.route-RECOMMEND_APPROVE { background: #dcfce7; color: var(--ok); border: 0; }
+  .chip.route-RECOMMEND_DENY { background: #fee2e2; color: var(--bad); border: 0; }
+  .chip.route-NEED_MORE_INFORMATION { background: #fef3c7; color: var(--warn); border: 0; }
+  .chip.route-MANUAL_REVIEW { background: #ede9fe; color: var(--info); border: 0; }
+  .chip.route-DUPLICATE_OR_PROCESSED { background: #ccfbf1; color: var(--dup); border: 0; }
+  /* очередь */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #f7f9fc; }
+  tr.selected { background: #eff6ff; }
+  .kv { display: grid; grid-template-columns: 220px 1fr; gap: 4px 12px; font-size: 14px; }
+  .kv .k { color: var(--muted); }
+  .alert { border-left: 4px solid var(--warn); background: #fffbeb; padding: 10px 14px; border-radius: 8px; font-size: 14px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>☘ Клевер Маркет — диспетчер возвратов</h1>
+  <span class="badge" id="llmBadge">…</span>
+  <div class="tabs">
+    <button id="tabClient" class="active" onclick="setContour('client')">Клиентский контур</button>
+    <button id="tabManager" onclick="setContour('manager')">Менеджерский контур</button>
+  </div>
+</header>
+
+<main>
+  <!-- ==================== КЛИЕНТСКИЙ КОНТУР ==================== -->
+  <section id="clientPane">
+    <div class="card">
+      <h2>Новое обращение</h2>
+      <label>Контрольное письмо из задания (опорная дата = дата письма)</label>
+      <select id="demoSelect"></select>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" onclick="sendDemo()">Отправить письмо</button>
+      </div>
+      <details style="margin-top:14px">
+        <summary class="hint" style="cursor:pointer">Произвольное письмо (опорная дата = сегодня)</summary>
+        <label>Номер заказа</label>
+        <input id="fOrder" placeholder="SC-84721">
+        <label>Ваше имя</label>
+        <input id="fName" placeholder="Имя">
+        <label>Письмо</label>
+        <textarea id="fLetter" placeholder="Опишите проблему…"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="primary" onclick="sendFree()">Отправить</button>
+        </div>
+      </details>
+      <label>Открыть моё дело по номеру</label>
+      <div class="row">
+        <input id="openCaseId" placeholder="RT-1003" style="max-width:180px">
+        <button class="ghost" onclick="openClientCase()">Открыть</button>
+      </div>
+    </div>
+
+    <div id="clientCase" class="card hidden">
+      <div class="row" style="justify-content:space-between">
+        <h2 id="clientCaseTitle">Дело</h2>
+        <button class="ghost" onclick="refreshClient()">Обновить</button>
+      </div>
+      <div class="status" id="clientStatus"></div>
+      <h3>Ход диалога</h3>
+      <div class="chat" id="clientChat"></div>
+      <div id="replyBox" class="hidden">
+        <label>Ваш ответ на вопросы агента</label>
+        <textarea id="replyText" style="min-height:70px"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="primary" onclick="sendReply()">Ответить</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== МЕНЕДЖЕРСКИЙ КОНТУР ==================== -->
+  <section id="managerPane" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2>Очередь дел</h2>
+        <button class="ghost" onclick="loadQueue()">Обновить</button>
+      </div>
+      <table id="queueTable">
+        <thead><tr><th>Дело</th><th>Заказ</th><th>Клиент</th><th>Товар</th><th>Маршрут</th><th>Статус</th></tr></thead>
+        <tbody id="queueBody"></tbody>
+      </table>
+      <h3>Закрытые</h3>
+      <table><tbody id="closedBody"></tbody></table>
+    </div>
+
+    <div id="managerCase" class="card hidden">
+      <div class="row" style="justify-content:space-between">
+        <h2 id="mCaseTitle">Карточка дела</h2>
+        <span id="mRoute"></span>
+      </div>
+      <div class="kv" id="mMeta"></div>
+
+      <h3>Серверные проверки (код, не модель)</h3>
+      <div id="mChecks" class="hint"></div>
+
+      <h3>Факты</h3>
+      <div id="mFacts"></div>
+      <div id="mMissing" class="hint"></div>
+
+      <h3>Рекомендация и основания</h3>
+      <div id="mRules"></div>
+      <div id="mEscalation" class="alert hidden"></div>
+      <div id="mDuplicate" class="hint"></div>
+      <div id="mSummary" class="hint"></div>
+
+      <h3>Ход диалога</h3>
+      <div class="chat" id="mChat"></div>
+
+      <h3>Черновик ответа клиенту <span class="hint">(до решения менеджера клиенту не отправляется — P-3)</span></h3>
+      <textarea id="mDraft"></textarea>
+      <label>Заметка менеджера <span class="hint">(сохраняется с решением, клиенту не видна)</span></label>
+      <input id="mNote" placeholder="Например: согласовано с мастером приёма товара">
+      <div id="mDecisionBox" class="hidden">
+        <label>Решение менеджера — подтвердить или изменить</label>
+        <select id="mDecision">
+          <option value="confirm">Подтвердить рекомендацию</option>
+          <option value="approve">Изменить решение: одобрить возврат</option>
+          <option value="deny">Изменить решение: отказать в возврате</option>
+        </select>
+      </div>
+      <div id="mAuth" class="alert hidden" style="border-color:var(--ok);background:#f0fdf4"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btnSend" onclick="sendDecision()">Отправить клиенту</button>
+        <button class="danger" onclick="reviseDecision()">Вернуть на доработку</button>
+      </div>
+      <label>Что доработать (для «вернуть»)</label>
+      <input id="reviseComment" placeholder="Например: уточните у клиента комплектацию">
+    </div>
+  </section>
+</main>
+
+<footer>
+  Переключение контуров — учебный механизм (настоящая авторизация не требуется).
+  Сервер всё равно не отдаёт клиентскому контуру рекомендацию, основания и черновик
+  до решения менеджера: у клиента другие эндпоинты и другая форма ответа.
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api = (url, opts) => fetch(url, opts).then(async r => {
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+});
+const post = (url, body) => api(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+
+let state = { contour: "client", caseId: null, managerCaseId: null };
+
+const FACT_TITLES = {
+  reason: "Причина", condition: "Состояние", worn_outside: "Носили вне примерки",
+  tags_intact: "Ярлыки сохранены", complete: "Комплект полный", package_opened: "Упаковка вскрыта",
+  connected_to_device: "Подключали к устройству/сети", used_as_intended: "Использовали по назначению",
+  installed: "Следы установки", damage_claim: "Заявление о повреждении",
+  powered_on: "Включали после доставки", kit_intact: "Комплект сохранен",
+  protective_elements: "Защитные элементы", connected_to_phone: "Подключали к телефону",
+  account_created: "Создана учётная запись", user_data_added: "Добавлены данные пользователя",
+};
+
+function setContour(c) {
+  state.contour = c;
+  $("tabClient").classList.toggle("active", c === "client");
+  $("tabManager").classList.toggle("active", c === "manager");
+  $("clientPane").classList.toggle("hidden", c !== "client");
+  $("managerPane").classList.toggle("hidden", c !== "manager");
+  if (c === "manager") loadQueue();
+}
+
+/* ---------- bootstrap ---------- */
+async function bootstrap() {
+  const data = await api("/api/bootstrap");
+  $("llmBadge").textContent = "ИИ: " + data.model;
+  $("demoSelect").innerHTML = data.demo_letters.map(d =>
+    `<option value="${d.case_id}">${d.case_id} — ${esc(d.sender_name)} — ${esc(d.subject)} (${d.order_number})</option>`
+  ).join("");
+}
+
+/* ---------- клиентский контур ---------- */
+async function sendDemo() {
+  try { renderClient(await post("/api/cases", {demo_case_id: $("demoSelect").value})); }
+  catch (e) { alert(e.message); }
+}
+async function sendFree() {
+  try {
+    renderClient(await post("/api/cases", {
+      order_number: $("fOrder").value, sender_name: $("fName").value, letter: $("fLetter").value,
+    }));
+  } catch (e) { alert(e.message); }
+}
+async function sendReply() {
+  try { renderClient(await post(`/api/cases/${state.caseId}/reply`, {text: $("replyText").value})); }
+  catch (e) { alert(e.message); }
+}
+async function refreshClient() {
+  if (state.caseId) renderClient(await api(`/api/cases/${state.caseId}`));
+}
+
+async function openClientCase() {
+  const id = $("openCaseId").value.trim().toUpperCase();
+  if (!id) { alert("Введите номер дела, например RT-1003"); return; }
+  try { renderClient(await api(`/api/cases/${id}`)); }
+  catch (e) { alert(e.message); }
+}
+
+function renderClient(view) {
+  state.caseId = view.case_id;
+  $("clientCase").classList.remove("hidden");
+  $("clientCaseTitle").textContent = "Дело " + view.case_id;
+  $("clientStatus").textContent = view.status_text;
+  $("clientChat").innerHTML = view.messages.map(m =>
+    `<div class="msg ${m.role}"><div class="who">${m.role === "client" ? "Клиент" : "Агент поддержки"}</div>${esc(m.text)}</div>`
+  ).join("");
+  $("clientChat").scrollTop = 1e6;
+  $("replyBox").classList.toggle("hidden", !view.can_reply);
+  if (view.can_reply) $("replyText").value = "";
+}
+
+/* ---------- менеджерский контур ---------- */
+async function loadQueue() {
+  const data = await api("/api/manager/queue");
+  $("queueBody").innerHTML = data.queue.map(c => `
+    <tr class="clickable ${state.managerCaseId === c.case_id ? "selected" : ""}" onclick="selectCase('${c.case_id}')">
+      <td>${c.case_id}</td><td>${c.order_number}</td><td>${esc(c.sender_name)}</td><td>${esc(c.item)}</td>
+      <td>${routeChip(c.route)}</td><td>${c.status}</td>
+    </tr>`).join("") || `<tr><td colspan="6" class="hint">Очередь пуста — отправьте письмо из клиентского контура</td></tr>`;
+  $("closedBody").innerHTML = data.closed.map(c =>
+    `<tr class="clickable ${state.managerCaseId === c.case_id ? "selected" : ""}" onclick="selectCase('${c.case_id}')">
+       <td>${c.case_id}</td><td>${c.order_number}</td><td>${c.status}</td><td>${routeChip(c.route)}</td></tr>`).join("")
+    || `<tr><td class="hint">Закрытых дел пока нет</td></tr>`;
+}
+
+const routeChip = (r) => r ? `<span class="chip route-${r}">${r}</span>` : '<span class="chip unk">—</span>';
+
+async function selectCase(id) {
+  state.managerCaseId = id;
+  await loadQueue();
+  const c = await api(`/api/manager/cases/${id}`);
+  $("managerCase").classList.remove("hidden");
+  $("mCaseTitle").textContent = `Дело ${c.case_id} — заказ ${c.order_number}`;
+  $("mRoute").innerHTML = routeChip(c.route) + ` <span class="chip unk">${c.status}</span>`;
+  $("mMeta").innerHTML = `
+    <div class="k">Клиент</div><div>${esc(c.sender_name)}</div>
+    <div class="k">Товар</div><div>${esc(c.item || "")} · ${esc(c.category_title || "")} · ${c.price_rub.toLocaleString("ru-RU")} ₽</div>
+    <div class="k">Тема</div><div>${esc(c.subject || "")}</div>
+    <div class="k">Открыто</div><div>${esc(c.opened_at)}</div>
+    ${c.manager_note ? `<div class="k">Заметка менеджера</div><div>${esc(c.manager_note)}</div>` : ""}`;
+
+  const ch = c.server_checks || {};
+  $("mChecks").innerHTML = [
+    `Срок (P-1): ${ch.elapsed_days ?? "?"} дн. из 14 — ${ch.in_time ? "<b style='color:var(--ok)'>действует</b>" : "<b style='color:var(--bad)'>истёк</b>"}`,
+    `Цена: ${ch.is_expensive ? "товар ≥ 30 000 ₽" : "менее 30 000 ₽"}`,
+    `История по заказу: ${ch.authorized_records?.length ? ch.authorized_records.join(", ") : "нет авторизованных записей"}`,
+    `Совпадение основания (P-4): ${ch.duplicate_match || "нет"}`,
+  ].join("<br>");
+
+  const facts = c.facts || {};
+  const factChips = Object.entries(facts).map(([k, v]) => {
+    let cls = "unk", label = v;
+    if (typeof v === "boolean") { cls = v ? "yes" : "no"; label = v ? "да" : "нет"; }
+    else if (v === "UNKNOWN") label = "неизвестно";
+    return `<span class="chip ${cls}">${FACT_TITLES[k] || k}: ${label}</span>`;
+  }).join("");
+  $("mFacts").innerHTML = factChips || '<span class="hint">Факты ещё не собраны</span>';
+  $("mMissing").innerHTML = (c.missing_facts || []).length
+    ? "Недостающие факты: " + c.missing_facts.map(f => FACT_TITLES[f] || f).join(", ")
+    : "";
+
+  $("mRules").innerHTML = (c.rule_refs || []).map(r => `<span class="chip rule">${r}</span>`).join("")
+    || '<span class="hint">Основания появятся после сбора фактов</span>';
+  const esc_ = $("mEscalation");
+  if (c.escalation_reason) { esc_.classList.remove("hidden"); esc_.textContent = "Причина передачи менеджеру: " + c.escalation_reason; }
+  else esc_.classList.add("hidden");
+  $("mDuplicate").innerHTML = c.duplicate_history_ref
+    ? `Найденная история: <b>${c.duplicate_history_ref}</b>, разрешение <b>${c.repeat_reference}</b> — второе не выдаётся (P-4).`
+    : "";
+  $("mSummary").textContent = c.manager_summary || "";
+
+  $("mChat").innerHTML = (c.messages || []).map(m =>
+    `<div class="msg ${m.role}"><div class="who">${m.role === "client" ? "Клиент" : "Агент поддержки"}</div>${esc(m.text)}</div>`
+  ).join("");
+
+  const decided = c.status.startsWith("CLOSED");
+  $("mDraft").value = decided ? (c.final_reply || "") : (c.draft_reply || "");
+  $("mDraft").placeholder = decided ? "Дело закрыто" : (c.route === "MANUAL_REVIEW" ? "Напишите финальный ответ клиенту…" : "Черновик ответа…");
+  $("btnSend").disabled = decided;
+  const sendBtn = document.querySelector("#managerCase .danger");
+  sendBtn.disabled = decided;
+  // подтвердить/изменить решение — только для RECOMMEND_*; остальные подтверждаются как есть
+  $("mDecisionBox").classList.toggle("hidden",
+    decided || !["RECOMMEND_APPROVE", "RECOMMEND_DENY"].includes(c.route));
+  $("mDecision").value = "confirm";
+  const auth = $("mAuth");
+  if (c.authorization_number) {
+    auth.classList.remove("hidden");
+    auth.textContent = "Учебное разрешение на возврат: " + c.authorization_number
+      + " (создано после подтверждения RECOMMEND_APPROVE)";
+  } else auth.classList.add("hidden");
+  $("mNote").value = c.manager_note || "";
+}
+
+async function sendDecision() {
+  const id = state.managerCaseId;
+  if (!id) return;
+  const payload = {action: "send", final_text: $("mDraft").value, note: $("mNote").value};
+  const d = $("mDecision").value;
+  if (d && d !== "confirm" && !$("mDecisionBox").classList.contains("hidden")) payload.decision = d;
+  try {
+    await post(`/api/manager/cases/${id}/decision`, payload);
+    await loadQueue();
+    await selectCase(id);
+  } catch (e) { alert(e.message); }
+}
+async function reviseDecision() {
+  const id = state.managerCaseId;
+  if (!id) return;
+  const comment = $("reviseComment").value.trim();
+  if (!comment) { alert("Укажите, что нужно доработать"); return; }
+  try {
+    await post(`/api/manager/cases/${id}/decision`, {action: "revise", comment, note: $("mNote").value});
+    await loadQueue();
+    await selectCase(id);
+  } catch (e) { alert(e.message); }
+}
+
+/* ---------- периодическое обновление ---------- */
+setInterval(() => {
+  if (state.contour === "manager") loadQueue();
+  else if (state.caseId) refreshClient();
+}, 5000);
+
+bootstrap();
+</script>
+</body>
+</html>
